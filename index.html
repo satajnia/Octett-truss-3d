@@ -1,0 +1,809 @@
+```html
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulador 3D Octet Truss - Malla Espacial</title>
+  <!-- Tailwind CSS para interfaz limpia y responsiva -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fuente Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Three.js r128 y OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      overflow: hidden;
+      background-color: #090d16;
+      color: #f8fafc;
+      user-select: none;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+    }
+    /* Estilizado de barras deslizantes */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      background: #1e293b;
+      border-radius: 9999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+    /* Scrollbar sutil en paneles móviles */
+    .custom-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Contenedor del lienzo WebGL -->
+  <div id="canvas-container"></div>
+
+  <!-- Cabecera flotante superior izquierda -->
+  <header class="fixed top-4 left-4 z-10 max-w-sm pointer-events-none">
+    <div class="bg-slate-900/80 backdrop-blur-md border border-slate-700/70 rounded-2xl p-4 shadow-2xl pointer-events-auto">
+      <div class="flex items-center gap-2.5">
+        <div class="w-3 h-3 rounded-full bg-cyan-400 animate-pulse"></div>
+        <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">
+          Octet Truss 3D
+        </h1>
+        <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-cyan-300 border border-cyan-500/30">
+          FCC Lattice
+        </span>
+      </div>
+      <p class="text-xs text-slate-300 mt-1.5 leading-relaxed">
+        Malla espacial de <strong>Buckminster Fuller</strong>: relleno compacto del espacio combinando octaedros y tetraedros regulares con barras idénticas.
+      </p>
+    </div>
+  </header>
+
+  <!-- Botón colapsable para móviles -->
+  <button
+    id="toggle-ui-btn"
+    class="fixed top-4 right-4 z-20 sm:hidden bg-slate-900/90 backdrop-blur-md border border-slate-700 text-slate-100 p-3 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-1.5"
+  >
+    <span>Controles</span>
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+    </svg>
+  </button>
+
+  <!-- Panel lateral de controles interactivos -->
+  <aside
+    id="controls-panel"
+    class="fixed top-16 sm:top-4 right-4 z-10 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-5rem)] overflow-y-auto custom-scroll bg-slate-900/85 backdrop-blur-md border border-slate-700/70 rounded-2xl p-4 shadow-2xl transition-all duration-200 hidden sm:block"
+  >
+    <!-- Selector de escala de malla -->
+    <div class="mb-4">
+      <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+        Escala de la Estructura
+      </label>
+      <div class="grid grid-cols-3 gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+        <button
+          data-scale="unit"
+          class="scale-btn active-scale py-2 px-2 rounded-lg text-xs font-medium transition-all bg-cyan-600 text-white shadow"
+        >
+          Celda 1+8
+        </button>
+        <button
+          data-scale="medium"
+          class="scale-btn py-2 px-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition-all"
+        >
+          Bloque 2×2
+        </button>
+        <button
+          data-scale="large"
+          class="scale-btn py-2 px-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition-all"
+        >
+          Malla 3×3
+        </button>
+      </div>
+    </div>
+
+    <!-- Control deslizante de Explosión / Separación -->
+    <div class="mb-4 bg-slate-950/50 p-3 rounded-xl border border-slate-800/80">
+      <div class="flex justify-between items-center mb-1.5">
+        <label for="explosion-slider" class="text-xs font-semibold text-slate-200">
+          Vista Explosiva (Separación)
+        </label>
+        <span id="explosion-value" class="text-xs font-mono font-semibold text-cyan-400">0%</span>
+      </div>
+      <input
+        id="explosion-slider"
+        type="range"
+        min="0"
+        max="100"
+        value="0"
+        class="w-full"
+      />
+      <p class="text-[11px] text-slate-400 mt-1.5">
+        Separa los poliedros desde el centro para ver cómo encajan en las 8 caras del octaedro.
+      </p>
+    </div>
+
+    <!-- Interruptores de visualización -->
+    <div class="mb-4 space-y-2">
+      <span class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+        Elementos Visibles
+      </span>
+
+      <label class="flex items-center justify-between p-2 rounded-xl bg-slate-800/40 hover:bg-slate-800/70 cursor-pointer transition">
+        <span class="flex items-center gap-2 text-xs font-medium text-slate-200">
+          <span class="w-3 h-3 rounded-sm bg-cyan-400/80 border border-cyan-300"></span>
+          Octaedros (8 caras)
+        </span>
+        <input id="toggle-octa" type="checkbox" checked class="w-4 h-4 accent-cyan-400 rounded cursor-pointer" />
+      </label>
+
+      <label class="flex items-center justify-between p-2 rounded-xl bg-slate-800/40 hover:bg-slate-800/70 cursor-pointer transition">
+        <span class="flex items-center gap-2 text-xs font-medium text-slate-200">
+          <span class="w-3 h-3 rounded-sm bg-amber-400/80 border border-amber-300"></span>
+          Tetraedros (4 caras)
+        </span>
+        <input id="toggle-tetra" type="checkbox" checked class="w-4 h-4 accent-amber-400 rounded cursor-pointer" />
+      </label>
+
+      <label class="flex items-center justify-between p-2 rounded-xl bg-slate-800/40 hover:bg-slate-800/70 cursor-pointer transition">
+        <span class="flex items-center gap-2 text-xs font-medium text-slate-200">
+          <span class="w-3 h-3 rounded-sm bg-slate-300"></span>
+          Barras estructurales
+        </span>
+        <input id="toggle-struts" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded cursor-pointer" />
+      </label>
+
+      <label class="flex items-center justify-between p-2 rounded-xl bg-slate-800/40 hover:bg-slate-800/70 cursor-pointer transition">
+        <span class="flex items-center gap-2 text-xs font-medium text-slate-200">
+          <span class="w-3 h-3 rounded-full bg-white"></span>
+          Nodos esféricos
+        </span>
+        <input id="toggle-nodes" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded cursor-pointer" />
+      </label>
+
+      <label class="flex items-center justify-between p-2 rounded-xl bg-rose-950/30 border border-rose-500/30 hover:bg-rose-950/50 cursor-pointer transition">
+        <span class="flex items-center gap-2 text-xs font-medium text-rose-200">
+          <span class="w-3 h-3 rounded-full bg-rose-500 shadow shadow-rose-500"></span>
+          Destacar nodo (12 barras)
+        </span>
+        <input id="toggle-highlight" type="checkbox" class="w-4 h-4 accent-rose-500 rounded cursor-pointer" />
+      </label>
+    </div>
+
+    <!-- Botones de acción de cámara -->
+    <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
+      <button
+        id="auto-rotate-btn"
+        class="py-2 px-3 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition flex items-center justify-center gap-1.5"
+      >
+        <span id="rotate-indicator" class="w-2 h-2 rounded-full bg-cyan-400"></span>
+        <span>Auto-rotar</span>
+      </button>
+      <button
+        id="reset-camera-btn"
+        class="py-2 px-3 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
+      >
+        Centrar vista
+      </button>
+    </div>
+  </aside>
+
+  <!-- Panel inferior de estadísticas geométricas -->
+  <footer class="fixed bottom-4 left-4 right-4 sm:right-auto z-10 pointer-events-none">
+    <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/70 rounded-2xl px-4 py-3 shadow-2xl pointer-events-auto">
+      <div class="grid grid-cols-5 gap-3 sm:gap-5 text-center">
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Nodos</div>
+          <div id="stat-nodes" class="text-sm sm:text-base font-bold text-white font-mono">0</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Barras</div>
+          <div id="stat-struts" class="text-sm sm:text-base font-bold text-slate-200 font-mono">0</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-cyan-400">Octaedros</div>
+          <div id="stat-octa" class="text-sm sm:text-base font-bold text-cyan-300 font-mono">0</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-amber-400">Tetraedros</div>
+          <div id="stat-tetra" class="text-sm sm:text-base font-bold text-amber-300 font-mono">0</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-emerald-400">Ratio T:O</div>
+          <div id="stat-ratio" class="text-sm sm:text-base font-bold text-emerald-300 font-mono">-</div>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * SIMULADOR 3D DE OCTET TRUSS (CERCHA DE OCTAEDRO-TETRAEDRO)
+     * Basado en la red cúbica centrada en las caras (FCC), donde todos los vértices
+     * tienen coordenadas enteras (x, y, z) tales que (x + y + z) es par.
+     * La distancia mínima entre dos nodos vecinos es sqrt(2), formando barras idénticas.
+     */
+
+    // --- VARIABLES GLOBALES DE ESCENA ---
+    let scene, camera, renderer, controls;
+    let trussGroup;
+    let polyhedraMeshes = []; // Almacena poliedros con su vector de desplazamiento explosivo
+    let strutObjects = [];    // Almacena barras estructurales
+    let nodeObjects = [];     // Almacena nodos esféricos
+    let highlightGroup;       // Grupo para el nodo destacado de 12 conexiones
+
+    let currentScale = 'unit';
+    let explosionFactor = 0;
+    let isAutoRotating = true;
+
+    // Estado de visibilidad
+    const visibilityState = {
+      octa: true,
+      tetra: true,
+      struts: true,
+      nodes: true,
+      highlight: false
+    };
+
+    // Materiales compartidos
+    const materials = {
+      octaFace: new THREE.MeshPhysicalMaterial({
+        color: 0x06b6d4,       // Cian brillante
+        emissive: 0x083344,
+        roughness: 0.2,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      }),
+      octaEdge: new THREE.LineBasicMaterial({
+        color: 0x67e8f9,
+        transparent: true,
+        opacity: 0.85
+      }),
+      tetraFace: new THREE.MeshPhysicalMaterial({
+        color: 0xf59e0b,       // Ámbar / Naranja cálido
+        emissive: 0x451a03,
+        roughness: 0.25,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.46,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      }),
+      tetraEdge: new THREE.LineBasicMaterial({
+        color: 0xfcd34d,
+        transparent: true,
+        opacity: 0.85
+      }),
+      strut: new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        roughness: 0.35,
+        metalness: 0.75
+      }),
+      node: new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        roughness: 0.2,
+        metalness: 0.85
+      }),
+      highlightNode: new THREE.MeshStandardMaterial({
+        color: 0xf43f5e,
+        emissive: 0xbe123c,
+        emissiveIntensity: 0.6,
+        roughness: 0.2,
+        metalness: 0.4
+      }),
+      highlightStrut: new THREE.MeshStandardMaterial({
+        color: 0xfb7185,
+        emissive: 0x9f1239,
+        emissiveIntensity: 0.5,
+        roughness: 0.25,
+        metalness: 0.5
+      })
+    };
+
+    /**
+     * Inicializa la escena Three.js, luces, cámara y controles
+     */
+    function initScene() {
+      const container = document.getElementById('canvas-container');
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x090d16);
+      scene.fog = new THREE.FogExp2(0x090d16, 0.035);
+
+      camera = new THREE.PerspectiveCamera(
+        45,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        100
+      );
+      camera.position.set(5.2, 4.2, 6.2);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      container.appendChild(renderer.domElement);
+
+      // Controles orbitales táctiles y ratón
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.autoRotate = isAutoRotating;
+      controls.autoRotateSpeed = 1.2;
+      controls.minDistance = 2.0;
+      controls.maxDistance = 25.0;
+
+      // Iluminación ambiental y direccional multicapa
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+      scene.add(ambientLight);
+
+      const dirLight1 = new THREE.DirectionalLight(0x38bdf8, 0.9);
+      dirLight1.position.set(8, 12, 10);
+      scene.add(dirLight1);
+
+      const dirLight2 = new THREE.DirectionalLight(0xfbbf24, 0.7);
+      dirLight2.position.set(-10, -6, -8);
+      scene.add(dirLight2);
+
+      const rimLight = new THREE.PointLight(0xffffff, 0.6);
+      rimLight.position.set(0, 10, -10);
+      scene.add(rimLight);
+
+      // Rejilla sutil de referencia en la base
+      const gridHelper = new THREE.GridHelper(16, 16, 0x1e293b, 0x0f172a);
+      gridHelper.position.y = -3.2;
+      scene.add(gridHelper);
+
+      trussGroup = new THREE.Group();
+      highlightGroup = new THREE.Group();
+      scene.add(trussGroup);
+      scene.add(highlightGroup);
+
+      // Construir geometría inicial
+      buildOctetTruss(currentScale);
+    }
+
+    /**
+     * Crea un poliedro convexo a partir de un conjunto de vértices usando caras triangulares
+     */
+    function createPolyhedronMesh(vertices, type) {
+      // Calculamos el centroide del poliedro
+      const center = new THREE.Vector3();
+      vertices.forEach(v => center.add(v));
+      center.divideScalar(vertices.length);
+
+      // Ordenamos los triángulos posibles (todas las ternas con distancia sqrt(2))
+      const positions = [];
+      const edgeLenSq = 2.0; // Distancia al cuadrado entre vecinos FCC
+      const eps = 0.05;
+
+      for (let i = 0; i < vertices.length; i++) {
+        for (let j = i + 1; j < vertices.length; j++) {
+          if (Math.abs(vertices[i].distanceToSquared(vertices[j]) - edgeLenSq) > eps) continue;
+          for (let k = j + 1; k < vertices.length; k++) {
+            if (
+              Math.abs(vertices[i].distanceToSquared(vertices[k]) - edgeLenSq) <= eps &&
+              Math.abs(vertices[j].distanceToSquared(vertices[k]) - edgeLenSq) <= eps
+            ) {
+              // Asegurar orientación de normal hacia afuera
+              const vA = vertices[i].clone().sub(center);
+              const vB = vertices[j].clone().sub(center);
+              const vC = vertices[k].clone().sub(center);
+
+              const edge1 = new THREE.Vector3().subVectors(vB, vA);
+              const edge2 = new THREE.Vector3().subVectors(vC, vA);
+              const normal = new THREE.Vector3().crossVectors(edge1, edge2);
+
+              if (normal.dot(vA) >= 0) {
+                positions.push(vA.x, vA.y, vA.z, vB.x, vB.y, vB.z, vC.x, vC.y, vC.z);
+              } else {
+                positions.push(vA.x, vA.y, vA.z, vC.x, vC.y, vC.z, vB.x, vB.y, vB.z);
+              }
+            }
+          }
+        }
+      }
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.computeVertexNormals();
+
+      const faceMat = type === 'octa' ? materials.octaFace : materials.tetraFace;
+      const edgeMat = type === 'octa' ? materials.octaEdge : materials.tetraEdge;
+
+      const mesh = new THREE.Mesh(geometry, faceMat);
+      const edgesGeo = new THREE.EdgesGeometry(geometry, 15);
+      const edges = new THREE.LineSegments(edgesGeo, edgeMat);
+      mesh.add(edges);
+
+      // Posicionar en su centroide para permitir expansión radial en vista explosiva
+      mesh.position.copy(center);
+
+      return {
+        mesh,
+        type,
+        baseCenter: center.clone()
+      };
+    }
+
+    /**
+     * Crea una barra cilíndrica entre dos puntos 3D
+     */
+    function createStrut(p1, p2, material, radius = 0.038) {
+      const dir = new THREE.Vector3().subVectors(p2, p1);
+      const len = dir.length();
+      const geo = new THREE.CylinderGeometry(radius, radius, len, 10, 1);
+      const cylinder = new THREE.Mesh(geo, material);
+
+      cylinder.position.copy(p1).add(p2).multiplyScalar(0.5);
+      cylinder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      return cylinder;
+    }
+
+    /**
+     * Genera la red FCC y extrae octaedros, tetraedros, barras y nodos según la escala
+     */
+    function buildOctetTruss(scaleMode) {
+      // Limpiar escena anterior
+      while (trussGroup.children.length > 0) {
+        trussGroup.remove(trussGroup.children[0]);
+      }
+      while (highlightGroup.children.length > 0) {
+        highlightGroup.remove(highlightGroup.children[0]);
+      }
+      polyhedraMeshes = [];
+      strutObjects = [];
+      nodeObjects = [];
+
+      const nodesMap = new Map();
+      const octaList = [];
+      const tetraList = [];
+
+      const addNode = (x, y, z) => {
+        const key = `${x},${y},${z}`;
+        if (!nodesMap.has(key)) {
+          nodesMap.set(key, new THREE.Vector3(x, y, z));
+        }
+        return nodesMap.get(key);
+      };
+
+      if (scaleMode === 'unit') {
+        // CELDA UNITARIA: 1 Octaedro central en (0,0,0) + 8 Tetraedros en sus 8 caras
+        const octCenter = new THREE.Vector3(0, 0, 0);
+        const octVerts = [
+          addNode(1, 0, 0), addNode(-1, 0, 0),
+          addNode(0, 1, 0), addNode(0, -1, 0),
+          addNode(0, 0, 1), addNode(0, 0, -1)
+        ];
+        octaList.push(octVerts);
+
+        // Los 8 octantes (±0.5, ±0.5, ±0.5) contienen un tetraedro cada uno pegado a una cara del octaedro
+        const signs = [-1, 1];
+        for (const sx of signs) {
+          for (const sy of signs) {
+            for (const sz of signs) {
+              const tVerts = [
+                addNode(sx, 0, 0),
+                addNode(0, sy, 0),
+                addNode(0, 0, sz),
+                addNode(sx, sy, sz)
+              ];
+              tetraList.push(tVerts);
+            }
+          }
+        }
+      } else {
+        // MALLA EXTENDIDA EN RED FCC (x + y + z = par)
+        const bounds = scaleMode === 'medium' ? { x: 1, y: 1, z: 1 } : { x: 2, y: 1, z: 2 };
+
+        // Generar todos los puntos FCC dentro de los límites
+        for (let x = -bounds.x; x <= bounds.x; x++) {
+          for (let y = -bounds.y; y <= bounds.y; y++) {
+            for (let z = -bounds.z; z <= bounds.z; z++) {
+              if (Math.abs(x + y + z) % 2 === 0) {
+                addNode(x, y, z);
+              }
+            }
+          }
+        }
+
+        // Detectar Octaedros centrados en puntos donde (x + y + z) es impar
+        for (let cx = -bounds.x; cx <= bounds.x; cx++) {
+          for (let cy = -bounds.y; cy <= bounds.y; cy++) {
+            for (let cz = -bounds.z; cz <= bounds.z; cz++) {
+              if (Math.abs(cx + cy + cz) % 2 === 1) {
+                const candidateKeys = [
+                  `${cx + 1},${cy},${cz}`, `${cx - 1},${cy},${cz}`,
+                  `${cx},${cy + 1},${cz}`, `${cx},${cy - 1},${cz}`,
+                  `${cx},${cy},${cz + 1}`, `${cx},${cy},${cz - 1}`
+                ];
+                if (candidateKeys.every(k => nodesMap.has(k))) {
+                  octaList.push(candidateKeys.map(k => nodesMap.get(k)));
+                }
+              }
+            }
+          }
+        }
+
+        // Detectar Tetraedros centrados en centros de cubo (cx + 0.5, cy + 0.5, cz + 0.5)
+        for (let cx = -bounds.x; cx < bounds.x; cx++) {
+          for (let cy = -bounds.y; cy < bounds.y; cy++) {
+            for (let cz = -bounds.z; cz < bounds.z; cz++) {
+              const cubeCorners = [];
+              for (let dx = 0; dx <= 1; dx++) {
+                for (let dy = 0; dy <= 1; dy++) {
+                  for (let dz = 0; dz <= 1; dz++) {
+                    const vx = cx + dx;
+                    const vy = cy + dy;
+                    const vz = cz + dz;
+                    if (Math.abs(vx + vy + vz) % 2 === 0) {
+                      const k = `${vx},${vy},${vz}`;
+                      if (nodesMap.has(k)) cubeCorners.push(nodesMap.get(k));
+                    }
+                  }
+                }
+              }
+              if (cubeCorners.length === 4) {
+                tetraList.push(cubeCorners);
+              }
+            }
+          }
+        }
+      }
+
+      // 1. Construir poliedros (Octaedros y Tetraedros)
+      octaList.forEach(verts => {
+        const poly = createPolyhedronMesh(verts, 'octa');
+        poly.mesh.visible = visibilityState.octa;
+        trussGroup.add(poly.mesh);
+        polyhedraMeshes.push(poly);
+      });
+
+      tetraList.forEach(verts => {
+        const poly = createPolyhedronMesh(verts, 'tetra');
+        poly.mesh.visible = visibilityState.tetra;
+        trussGroup.add(poly.mesh);
+        polyhedraMeshes.push(poly);
+      });
+
+      // 2. Construir barras estructurales únicas (aristas de longitud sqrt(2))
+      const nodesArray = Array.from(nodesMap.values());
+      const strutSet = new Set();
+
+      for (let i = 0; i < nodesArray.length; i++) {
+        for (let j = i + 1; j < nodesArray.length; j++) {
+          const dSq = nodesArray[i].distanceToSquared(nodesArray[j]);
+          if (Math.abs(dSq - 2.0) < 0.05) {
+            const strut = createStrut(nodesArray[i], nodesArray[j], materials.strut, 0.032);
+            strut.visible = visibilityState.struts;
+            trussGroup.add(strut);
+            strutObjects.push(strut);
+            strutSet.add(`${i}-${j}`);
+          }
+        }
+      }
+
+      // 3. Construir nodos esféricos
+      const nodeGeo = new THREE.SphereGeometry(0.085, 16, 16);
+      nodesArray.forEach(pos => {
+        const sphere = new THREE.Mesh(nodeGeo, materials.node);
+        sphere.position.copy(pos);
+        sphere.visible = visibilityState.nodes;
+        trussGroup.add(sphere);
+        nodeObjects.push(sphere);
+      });
+
+      // 4. Construir visualizador de nodo central con sus 12 conexiones
+      buildTwelveConnectionHighlight();
+
+      // Aplicar explosión si estaba activa
+      updateExplosion(explosionFactor);
+
+      // Actualizar estadísticas
+      updateStats(nodesArray.length, strutObjects.length, octaList.length, tetraList.length);
+    }
+
+    /**
+     * Genera un nodo destacado en (0,0,0) o (1,0,0) con sus 12 barras vecinas
+     */
+    function buildTwelveConnectionHighlight() {
+      // Elegimos un nodo FCC real que tenga las 12 direcciones disponibles
+      const centerNode = currentScale === 'unit'
+        ? new THREE.Vector3(1, 0, 0)
+        : new THREE.Vector3(0, 0, 0);
+
+      const sphereGeo = new THREE.SphereGeometry(0.14, 20, 20);
+      const centerSphere = new THREE.Mesh(sphereGeo, materials.highlightNode);
+      centerSphere.position.copy(centerNode);
+      highlightGroup.add(centerSphere);
+
+      // Los 12 vectores vecinos de empaquetamiento compacto FCC
+      const neighborOffsets = [
+        [1, 1, 0], [1, -1, 0], [-1, 1, 0], [-1, -1, 0],
+        [1, 0, 1], [1, 0, -1], [-1, 0, 1], [-1, 0, -1],
+        [0, 1, 1], [0, 1, -1], [0, -1, 1], [0, -1, -1]
+      ];
+
+      const tipGeo = new THREE.SphereGeometry(0.095, 14, 14);
+      neighborOffsets.forEach(([dx, dy, dz]) => {
+        const target = new THREE.Vector3(
+          centerNode.x + dx,
+          centerNode.y + dy,
+          centerNode.z + dz
+        );
+        const beam = createStrut(centerNode, target, materials.highlightStrut, 0.048);
+        const tip = new THREE.Mesh(tipGeo, materials.highlightNode);
+        tip.position.copy(target);
+        highlightGroup.add(beam);
+        highlightGroup.add(tip);
+      });
+
+      highlightGroup.visible = visibilityState.highlight;
+    }
+
+    /**
+     * Separa suavemente los poliedros desde el origen en modo vista explosiva
+     */
+    function updateExplosion(percent) {
+      explosionFactor = percent;
+      const factor = (percent / 100) * 1.15;
+
+      polyhedraMeshes.forEach(item => {
+        // Desplazamiento radial desde el centro de la estructura
+        const offset = item.baseCenter.clone().multiplyScalar(1 + factor);
+        item.mesh.position.copy(offset);
+      });
+    }
+
+    /**
+     * Actualiza el panel inferior de métricas geométricas
+     */
+    function updateStats(nodes, struts, octa, tetra) {
+      document.getElementById('stat-nodes').textContent = nodes;
+      document.getElementById('stat-struts').textContent = struts;
+      document.getElementById('stat-octa').textContent = octa;
+      document.getElementById('stat-tetra').textContent = tetra;
+
+      const ratio = octa > 0 ? (tetra / octa).toFixed(1) + ' : 1' : '-';
+      document.getElementById('stat-ratio').textContent = ratio;
+    }
+
+    /**
+     * Bucle principal de animación
+     */
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // --- EVENTOS DE INTERFAZ ---
+    function setupUIEvents() {
+      // Botón colapsable en móvil
+      const toggleUiBtn = document.getElementById('toggle-ui-btn');
+      const controlsPanel = document.getElementById('controls-panel');
+      toggleUiBtn.addEventListener('click', () => {
+        controlsPanel.classList.toggle('hidden');
+      });
+
+      // Botones de escala
+      const scaleBtns = document.querySelectorAll('.scale-btn');
+      scaleBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          scaleBtns.forEach(b => {
+            b.classList.remove('bg-cyan-600', 'text-white', 'shadow');
+            b.classList.add('text-slate-300');
+          });
+          btn.classList.add('bg-cyan-600', 'text-white', 'shadow');
+          btn.classList.remove('text-slate-300');
+
+          currentScale = btn.dataset.scale;
+          buildOctetTruss(currentScale);
+        });
+      });
+
+      // Deslizador de explosión
+      const explosionSlider = document.getElementById('explosion-slider');
+      const explosionValue = document.getElementById('explosion-value');
+      explosionSlider.addEventListener('input', (e) => {
+        const val = parseInt(e.target.value, 10);
+        explosionValue.textContent = `${val}%`;
+        updateExplosion(val);
+      });
+
+      // Checkboxes de visibilidad
+      document.getElementById('toggle-octa').addEventListener('change', (e) => {
+        visibilityState.octa = e.target.checked;
+        polyhedraMeshes.forEach(p => {
+          if (p.type === 'octa') p.mesh.visible = visibilityState.octa;
+        });
+      });
+
+      document.getElementById('toggle-tetra').addEventListener('change', (e) => {
+        visibilityState.tetra = e.target.checked;
+        polyhedraMeshes.forEach(p => {
+          if (p.type === 'tetra') p.mesh.visible = visibilityState.tetra;
+        });
+      });
+
+      document.getElementById('toggle-struts').addEventListener('change', (e) => {
+        visibilityState.struts = e.target.checked;
+        strutObjects.forEach(s => (s.visible = visibilityState.struts));
+      });
+
+      document.getElementById('toggle-nodes').addEventListener('change', (e) => {
+        visibilityState.nodes = e.target.checked;
+        nodeObjects.forEach(n => (n.visible = visibilityState.nodes));
+      });
+
+      document.getElementById('toggle-highlight').addEventListener('change', (e) => {
+        visibilityState.highlight = e.target.checked;
+        highlightGroup.visible = visibilityState.highlight;
+      });
+
+      // Auto-rotación
+      const autoRotateBtn = document.getElementById('auto-rotate-btn');
+      const rotateIndicator = document.getElementById('rotate-indicator');
+      autoRotateBtn.addEventListener('click', () => {
+        isAutoRotating = !isAutoRotating;
+        controls.autoRotate = isAutoRotating;
+        if (isAutoRotating) {
+          rotateIndicator.classList.remove('bg-slate-600');
+          rotateIndicator.classList.add('bg-cyan-400');
+        } else {
+          rotateIndicator.classList.remove('bg-cyan-400');
+          rotateIndicator.classList.add('bg-slate-600');
+        }
+      });
+
+      // Centrar vista
+      document.getElementById('reset-camera-btn').addEventListener('click', () => {
+        camera.position.set(5.2, 4.2, 6.2);
+        controls.target.set(0, 0, 0);
+        controls.update();
+      });
+
+      // Redimensionamiento responsivo
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    // Iniciar aplicación al cargar la ventana
+    window.onload = function () {
+      initScene();
+      setupUIEvents();
+      animate();
+    };
+  </script>
+</body>
+</html>
+```
